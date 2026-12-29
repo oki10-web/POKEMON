@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日本語対応 ポケモン図鑑</title>
+<style>
+body {
+  font-family: Arial, "Hiragino Kaku Gothic ProN", sans-serif;
+  padding: 20px;
+  max-width: 600px;
+  margin: auto;
+  background: #f8f9fa;
+  color: #333;
+}
+.search-box {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px;
+  font-size: 16px;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+}
+button {
+  padding: 10px 20px;
+  font-size: 16px;
+  background: #e3350d;
+  color: white;
+  border: none;
+  border-radius: 6px;
+}
+button:disabled {
+  background: #999;
+}
+.card {
+  background: white;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 2px 8px #0001;
+}
+.header {
+  text-align: center;
+}
+.header img {
+  width: 160px;
+  height: 160px;
+  object-fit: contain;
+}
+.badge {
+  display: inline-block;
+  padding: 4px 12px;
+  margin: 2px;
+  border-radius: 12px;
+  background: #eee;
+  font-size: .9em;
+  font-weight: bold;
+}
+.weak-4x {
+  background: #ffcccc;
+  color: #b30000;
+}
+.weak-2x {
+  background: #ffe5cc;
+  color: #b35900;
+}
+.moves-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+  border: 1px solid #eee;
+  padding: 10px;
+  border-radius: 6px;
+}
+.move-item {
+  background: #f1f3f5;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: .85em;
+}
+h4 {
+  margin: 16px 0 8px;
+  border-bottom: 2px solid #eee;
+  padding-bottom: 4px;
+}
+.error-msg {
+  color: #d32f2f;
+  font-weight: bold;
+}
+#status {
+  font-size: .85em;
+  color: #666;
+  margin-bottom: 8px;
+}
+</style>
+</head>
+<body>
+<div class="search-box">
+  <input
+    type="text"
+    id="searchInput"
+    list="pokemonList"
+    placeholder="ポケモン名または図鑑番号"
+    value="ピカチュウ"
+    onkeydown="if(event.key==='Enter') searchPokemon()"
+  >
+  <datalist id="pokemonList"></datalist>
+  <button id="searchBtn" onclick="searchPokemon()">検索</button>
+</div>
+<div id="status">初期化中...</div>
+<div id="result" class="card">データを準備しています...</div>
+<script>
+const GRAPHQL_URL = "https://graphql.pokeapi.co/v1beta2";
+const REST_BASE_URL = "https://pokeapi.co/api/v2";
+const TYPE_JA = {
+  normal:"ノーマル", fire:"ほのお", water:"みず",
+  electric:"でんき", grass:"くさ", ice:"こおり",
+  fighting:"かくとう", poison:"どく", ground:"じめん",
+  flying:"ひこう", psychic:"エスパー", bug:"むし",
+  rock:"いわ", ghost:"ゴースト", dragon:"ドラゴン",
+  dark:"あく", steel:"はがね", fairy:"フェアリー"
+};
+const pokemonMovesCache = {};
+let jaNameToIdMap = null;
+function toKatakana(str) {
+  return str.replace(/[\u3041-\u3096]/g, ch =>
+    String.fromCharCode(ch.charCodeAt(0) + 0x60)
+  );
+}
+async function graphql(query) {
+  const res = await fetch(GRAPHQL_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json"
+    },
+    body: JSON.stringify({query})
+  });
+  if (!res.ok) {
+    throw new Error("GraphQL APIエラー: HTTP " + res.status);
+  }
+  const json = await res.json();
+  if (json.errors) {
+    throw new Error(json.errors[0].message || "GraphQLエラー");
+  }
+  if (!json.data) {
+    throw new Error("APIからデータを取得できませんでした");
+  }
+  return json.data;
+}
+function populateDatalist(map) {
+  const datalist = document.getElementById("pokemonList");
+  const fragment = document.createDocumentFragment();
+  Object.entries(map)
+    .sort((a,b) => a[1] - b[1])
+    .forEach(([name,id]) => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.label = "No." + id;
+      fragment.appendChild(option);
+    });
+  datalist.replaceChildren(fragment);
+}
+async function initNameDictionary() {
+  if (jaNameToIdMap) return;
+  const status = document.getElementById("status");
+  try {
+    const cached = localStorage.getItem("poke_ja_dict_v4");
+    if (cached) {
+      jaNameToIdMap = JSON.parse(cached);
+      populateDatalist(jaNameToIdMap);
+      status.textContent = "検索辞書を読み込みました。";
+      return;
+    }
+  } catch(e) {
+    localStorage.removeItem("poke_ja_dict_v4");
+  }
+  status.textContent = "日本語検索辞書を作成中...";
+  const query = `{
+    pokemonspeciesname(
+      where: {language_id: {_eq: 11}}
+    ) {
+      pokemon_species_id
+      name
+    }
+  }`;
+  const data = await graphql(query);
+  jaNameToIdMap = {};
+  data.pokemonspeciesname.forEach(item => {
+    jaNameToIdMap[toKatakana(item.name)] =
+      item.pokemon_species_id;
+  });
+  try {
+    localStorage.setItem(
+      "poke_ja_dict_v4",
+      JSON.stringify(jaNameToIdMap)
+    );
+  } catch(e) {
+    console.warn("辞書の保存に失敗しました",e);
+  }
+  populateDatalist(jaNameToIdMap);
+  status.textContent = "日本語検索辞書の準備が完了しました。";
+}
+async function calcWeaknesses(types) {
+  const multipliers = {};
+  const results = await Promise.all(
+    types.map(async t => {
+      const res = await fetch(t.type.url);
+      if (!res.ok) throw new Error("タイプデータ取得エラー");
+      return res.json();
+    })
+  );
+  results.forEach(typeData => {
+    const rel = typeData.damage_relations;
+    rel.double_damage_from.forEach(x => {
+      multipliers[x.name] =
+        (multipliers[x.name] ?? 1) * 2;
+    });
+    rel.half_damage_from.forEach(x => {
+      multipliers[x.name] =
+        (multipliers[x.name] ?? 1) * 0.5;
+    });
+    rel.no_damage_from.forEach(x => {
+      multipliers[x.name] = 0;
+    });
+  });
+  const weak4x = [];
+  const weak2x = [];
+  Object.entries(multipliers).forEach(([name,mult]) => {
+    if (mult === 4) weak4x.push(TYPE_JA[name] || name);
+    if (mult === 2) weak2x.push(TYPE_JA[name] || name);
+  });
+  return {weak4x,weak2x};
+}
+async function getAllMoveNamesJa(pokemonId) {
+  if (pokemonMovesCache[pokemonId]) {
+    return pokemonMovesCache[pokemonId];
+  }
+  const query = `{
+    pokemonmove(
+      where: {pokemon_id: {_eq: ${pokemonId}}}
+      distinct_on: move_id
+    ) {
+      move {
+        name
+        movenames(where: {language_id: {_eq: 11}}) {
+          name
+        }
+      }
+    }
+  }`;
+  const data = await graphql(query);
+  const moveList = data.pokemonmove.map(item => {
+    const move = item.move;
+    return move.movenames.length > 0
+      ? move.movenames[0].name
+      : move.name;
+  });
+  const uniqueMoves = [...new Set(moveList)];
+  pokemonMovesCache[pokemonId] = uniqueMoves;
+  return uniqueMoves;
+}
+async function searchPokemon() {
+  const inputRaw = document
+    .getElementById("searchInput").value.trim();
+  const resultEl = document.getElementById("result");
+  const btn = document.getElementById("searchBtn");
+  const status = document.getElementById("status");
+  if (!inputRaw) return;
+  btn.disabled = true;
+  resultEl.textContent = "データを取得中...";
+  try {
+    await initNameDictionary();
+    const pokeId = /^\d+$/.test(inputRaw)
+      ? Number(inputRaw)
+      : jaNameToIdMap[toKatakana(inputRaw)];
+    if (!pokeId || pokeId < 1) {
+      throw new Error("ポケモンが見つかりませんでした。");
+    }
+    const res = await fetch(
+      `${REST_BASE_URL}/pokemon/${pokeId}`
+    );
+    if (!res.ok) {
+      throw new Error("ポケモン基本データ取得エラー");
+    }
+    const data = await res.json();
+    const speciesRes = await fetch(data.species.url);
+    if (!speciesRes.ok) {
+      throw new Error("図鑑データ取得エラー");
+    }
+    const speciesData = await speciesRes.json();
+    const jaName = speciesData.names.find(
+      n => n.language.name === "ja"
+    )?.name || data.name;
+    const flavor = speciesData.flavor_text_entries.find(
+      f => f.language.name === "ja"
+    )?.flavor_text.replace(/[\n\f]/g," ") || "";
+    const typeNamesJa = data.types.map(
+      t => TYPE_JA[t.type.name] || t.type.name
+    );
+    const [
+      {weak4x,weak2x},
+      allMoveNamesJa
+    ] = await Promise.all([
+      calcWeaknesses(data.types),
+      getAllMoveNamesJa(data.id)
+    ]);
+    const artwork =
+      data.sprites.other["official-artwork"].front_default
+      || data.sprites.front_default;
+    resultEl.innerHTML = `
+      <div class="header">
+        <h3>No.${data.id} ${jaName}</h3>
+        <img src="${artwork || ""}" alt="${jaName}">
+        <div>
+          ${typeNamesJa.map(t =>
+            `<span class="badge">${t}</span>`
+          ).join("")}
+        </div>
+      </div>
+      <p style="font-size:.9em;color:#444;">
+        ${flavor}
+      </p>
+      <h4>弱点（ダメージ倍率）</h4>
+      <div>
+        ${weak4x.map(t =>
+          `<span class="badge weak-4x">${t} (4倍)</span>`
+        ).join("")}
+        ${weak2x.map(t =>
+          `<span class="badge weak-2x">${t} (2倍)</span>`
+        ).join("")}
+        ${weak4x.length === 0 && weak2x.length === 0
+          ? "4倍・2倍の弱点なし"
+          : ""}
+      </div>
+      <h4>覚える技（全${allMoveNamesJa.length}件）</h4>
+      <div class="moves-list">
+        ${allMoveNamesJa.map(m =>
+          `<span class="move-item">${m}</span>`
+        ).join("")}
+      </div>
+    `;
+    status.textContent = "検索完了：No." + data.id;
+  } catch(err) {
+    resultEl.innerHTML =
+      `<span class="error-msg">エラー: ${
+        String(err.message)
+      }</span>`;
+    status.textContent = "データ取得に失敗しました。";
+    console.error(err);
+  } finally {
+    btn.disabled = false;
+  }
+}
+window.addEventListener("DOMContentLoaded", async () => {
+  try {
+    await initNameDictionary();
+    await searchPokemon();
+  } catch(err) {
+    document.getElementById("result").innerHTML =
+      `<span class="error-msg">初期読み込みエラー: ${
+        String(err.message)
+      }</span>`;
+    document.getElementById("status").textContent =
+      "初期化に失敗しました。";
+    document.getElementById("searchBtn").disabled = false;
+  }
+});
+</script>
+</body>
+</html>
