@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>住所検索・コピーツール</title>
+    <style>
+        :root {
+            --primary-color: #007bff;
+            --success-color: #28a745;
+            --bg-color: #f8f9fa;
+        }
+        body { font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", sans-serif; margin: 0; padding: 20px; background-color: var(--bg-color); color: #333; }
+        .container { max-width: 600px; margin: 0 auto; }
+        h2 { text-align: center; color: #444; }
+        
+        /* 入力エリア */
+        .search-box { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); display: flex; gap: 10px; margin-bottom: 20px; }
+        input[type="text"] { flex: 1; padding: 12px; border: 2px solid #ddd; border-radius: 8px; font-size: 16px; outline: none; transition: border-color 0.3s; }
+        input[type="text"]:focus { border-color: var(--primary-color); }
+        button { padding: 10px 20px; background: var(--primary-color); color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; transition: opacity 0.3s; }
+        button:hover { opacity: 0.8; }
+
+        /* リスト表示エリア */
+        .address-card { background: white; padding: 15px; margin-bottom: 12px; border-radius: 10px; border-left: 6px solid var(--primary-color); box-shadow: 0 2px 4px rgba(0,0,0,0.05); cursor: pointer; position: relative; transition: transform 0.2s, background-color 0.2s; }
+        .address-card:hover { transform: translateY(-2px); background-color: #f0f7ff; }
+        .address-card:active { transform: translateY(0); }
+        .zip { font-weight: bold; color: var(--primary-color); font-size: 1.1em; margin-bottom: 4px; }
+        .full-addr { font-size: 1.05em; font-weight: 500; }
+        .copy-hint { font-size: 0.8em; color: #999; margin-top: 8px; text-align: right; }
+
+        /* コピー通知 */
+        #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); color: white; padding: 10px 20px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 1000; }
+        
+        .loading { text-align: center; color: #666; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>住所カナ検索</h2>
+    
+    <div class="search-box">
+        <input type="text" id="kanaInput" placeholder="例：シブヤク" onkeypress="if(event.key==='Enter') searchAddress()">
+        <button onclick="searchAddress()">検索</button>
+    </div>
+
+    <div id="results"></div>
+</div>
+
+<div id="toast">コピーしました！</div>
+
+<script>
+    async function searchAddress() {
+        const word = document.getElementById('kanaInput').value.trim();
+        const resultsDiv = document.getElementById('results');
+
+        if (!word) return;
+
+        resultsDiv.innerHTML = '<p class="loading">検索中...</p>';
+
+        try {
+            const response = await fetch(`https://geoapi.heartrails.com/api/json?method=getTowns&city=${encodeURIComponent(word)}`);
+            const data = await response.json();
+
+            if (data.response.error || !data.response.location) {
+                resultsDiv.innerHTML = "<p style='text-align:center;'>見つかりませんでした。別のキーワードを試してください。</p>";
+                return;
+            }
+
+            let html = `<p style="font-size:0.9em; color:#666;">${data.response.location.length} 件見つかりました。クリックでコピーできます。</p>`;
+            
+            data.response.location.forEach(loc => {
+                const fullAddress = `${loc.prefecture}${loc.city}${loc.town}`;
+                html += `
+                <div class="address-card" onclick="copyToClipboard('${fullAddress}')">
+                    <div class="zip">〒${loc.postal}</div>
+                    <div class="full-addr">${fullAddress}</div>
+                    <div class="copy-hint">タップしてコピー</div>
+                </div>`;
+            });
+            resultsDiv.innerHTML = html;
+
+        } catch (error) {
+            resultsDiv.innerHTML = "<p>通信エラーが発生しました。</p>";
+        }
+    }
+
+    // クリップボードにコピーする関数
+    function copyToClipboard(text) {
+        navigator.clipboard.writeText(text).then(() => {
+            showToast(`コピー完了: ${text}`);
+        }).catch(err => {
+            console.error('コピーに失敗しました', err);
+        });
+    }
+
+    // 通知を表示する関数
+    function showToast(message) {
+        const toast = document.getElementById('toast');
+        toast.innerText = message;
+        toast.style.opacity = '1';
+        setTimeout(() => {
+            toast.style.opacity = '0';
+        }, 2000);
+    }
+</script>
+
+</body>
+</html>
