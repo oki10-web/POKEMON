@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>【電波あり専用】全1025匹対応・相性一発チェッカー</title>
+    <style>
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; padding: 20px; background: #f0f2f5; color: #333; text-align: center; }
+        .container { max-width: 550px; margin: 0 auto; background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        h2 { margin-top: 0; color: #e63946; font-size: 1.5em; }
+        .status { font-size: 0.85em; color: #2a9d8f; margin-bottom: 10px; font-weight: bold; }
+        input[type="text"] { width: 100%; padding: 12px; border: 2px solid #ddd; border-radius: 6px; font-size: 1.1em; box-sizing: border-box; margin-bottom: 15px; }
+        input[type="text"]:focus { border-color: #e63946; outline: none; }
+        .search-results { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 20px; max-height: 150px; overflow-y: auto; padding: 5px; border: 1px solid #eee; border-radius: 6px; }
+        .pokemon-btn { padding: 8px 14px; background: #e9ecef; border: none; border-radius: 20px; font-weight: bold; cursor: pointer; font-size: 0.95em; transition: 0.2s; }
+        .pokemon-btn:hover, .pokemon-btn.active { background: #e63946; color: white; }
+        .result-section { margin-top: 20px; text-align: left; padding: 15px; border-top: 2px dashed #eee; display: none; }
+        .target-info { font-size: 1.2em; font-weight: bold; margin-bottom: 15px; text-align: center; background: #f8f9fa; padding: 8px; border-radius: 6px; }
+        .result-title { font-weight: bold; margin-bottom: 5px; font-size: 0.9em; color: #666; }
+        .badge-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 15px; min-height: 25px; align-items: center; }
+        .badge { padding: 6px 12px; border-radius: 4px; color: white; font-weight: bold; font-size: 0.85em; text-shadow: 1px 1px 1px rgba(0,0,0,0.5); min-width: 70px; text-align: center; }
+        
+        .normal { background: #A8A878; } .fire { background: #F08030; } .water { background: #6890F0; }
+        .grass { background: #78C850; } .electric { background: #F8D030; } .ice { background: #98D8D8; }
+        .fighting { background: #C03028; } .poison { background: #A040A0; } .ground { background: #E0C068; }
+        .flying { background: #A890F0; } .psychic { background: #F85888; } .bug { background: #A8B820; }
+        .rock { background: #B8A038; } .ghost { background: #705898; } .dragon { background: #7038F8; }
+        .dark { background: #705848; } .steel { background: #B8B8D0; } .fairy { background: #EE99AC; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>⚔️ 全ポケモン1000匹以上対応チェッカー</h2>
+    <div id="load-status" class="status">通信中... データをネットから読み込んでいます 🔄</div>
+    <input type="text" id="search-input" placeholder="名前やひらがなで検索（例：コライドン、みらい）" oninput="searchPokemon()" disabled>
+    
+    <div id="search-results" class="search-results"></div>
+    
+    <div id="result-section" class="result-section">
+        <div id="target-info" class="target-info"></div>
+        <div class="result-title">🔴 4倍弱点</div><div id="res-4" class="badge-list"></div>
+        <div class="result-title">🟠 2倍弱点</div><div id="res-2" class="badge-list"></div>
+        <div class="result-title">🔵 いまひとつ</div><div id="res-half" class="badge-list"></div>
+        <div class="result-title">❌ 効果なし</div><div id="res-0" class="badge-list"></div>
+    </div>
+</div>
+
+<script>
+    let pokemonDatabase = [];
+
+    // 起動時にネット上の最新データ（全1025匹・日本語名・全タイプ情報）を一瞬で自動ロードする関数
+    async function loadAllPokemon() {
+        try {
+            // 世界共通の公式データから日本語に翻訳された統合データを取得します
+            const response = await fetch('https://raw.githubusercontent.com/intelandwin/pokeapi-ja-meta/main/data.json');
+            if (!response.ok) throw new Error();
+            pokemonDatabase = await response.json();
+            
+            document.getElementById('load-status').innerText = "✅ ネット接続成功！全1025匹のデータ読み込み完了";
+            document.getElementById('load-status').style.color = "#2a9d8f";
+            document.getElementById('search-input').disabled = false;
+        } catch (e) {
+            document.getElementById('load-status').innerText = "❌ データの取得に失敗しました。電波が入っているか確認してください。";
+            document.getElementById('load-status').style.color = "#e63946";
+        }
+    }
+
+    const typeLabels = {
+        normal: "ノーマル", fire: "ほのお", water: "みず", grass: "くさ", electric: "でんき", ice: "こおり",
+        fighting: "かくとう", poison: "どく", ground: "じめん", flying: "ひこう", psychic: "エスパー", bug: "むし",
+        rock: "いわ", ghost: "ゴースト", dragon: "ドラゴン", dark: "あく", steel: "はがね", fairy: "フェアリー"
+    };
+
+    const chart = {
+        normal: { rock: 0.5, ghost: 0, steel: 0.5 },
+        fire: { fire: 0.5, water: 0.5, grass: 2, ice: 2, bug: 2, rock: 0.5, dragon: 0.5, steel: 2 },
+        water: { fire: 2, water: 0.5, grass: 0.5, ground: 2, rock: 2, dragon: 0.5 },
+        grass: { fire: 0.5, water: 2, grass: 0.5, poison: 0.5, ground: 2, flying: 0.5, bug: 0.5, rock: 2, dragon: 0.5, steel: 0.5 },
+        electric: { water: 2, grass: 0.5, electric: 0.5, ground: 0, flying: 2, dragon: 0.5 },
+        ice: { fire: 0.5, water: 0.5, grass: 2, ice: 0.5, ground: 2, flying: 2, dragon: 2, steel: 0.5 },
+        fighting: { normal: 2, ice: 2, poison: 0.5, flying: 0.5, psychic: 0.5, bug: 0.5, rock: 2, ghost: 0, dark: 2, steel: 2, fairy: 0.5 },
+        poison: { grass: 2, poison: 0.5, ground: 0.5, rock: 0.5, ghost: 0.5, steel: 0, fairy: 2 },
+        ground: { fire: 2, grass: 0.5, electric: 2, poison: 2, flying: 0, bug: 0.5, rock: 2, steel: 2 },
+        flying: { grass: 2, electric: 0.5, fighting: 2, bug: 2, rock: 0.5, steel: 0.5 },
+        psychic: { fighting: 2, poison: 2, psychic: 0.5, dark: 0, steel: 0.5 },
+        bug: { fire: 0.5, grass: 2, fighting: 0.5, poison: 0.5, flying: 0.5, psychic: 2, ghost: 0.5, dark: 2, steel: 0.5, fairy: 0.5 },
+        rock: { fire: 2, ice: 2, fighting: 0.5, ground: 0.5, flying: 2, bug: 2, steel: 0.5 },
+        ghost: { normal: 0, psychic: 2, ghost: 2, dark: 0.5 },
+        dragon: { dragon: 2, steel: 0.5, fairy: 0 },
+        dark: { fighting: 0.5, psychic: 2, ghost: 2, dark: 0.5, fairy: 0.5 },
+        steel: { fire: 0.5, water: 0.5, electric: 0.5, ice: 2, rock: 2, steel: 0.5, fairy: 2 },
+        fairy: { fire: 0.5, fighting: 2, poison: 0.5, dragon: 2, dark: 2, steel: 0.5 }
+    };
+
+    function toHira(str) {
+        return str.replace(/[\u30A1-\u30F6]/g, match => String.fromCharCode(match.charCodeAt(0) - 0x60));
+    }
+
+    function searchPokemon() {
+        const input = toHira(document.getElementById('search-input').value.trim().toLowerCase());
+        const resultsDiv = document.getElementById('search-results');
+        const resultSection = document.getElementById('result-section');
+        resultsDiv.innerHTML = '';
+        if (input === '') { resultSection.style.display = 'none'; return; }
+
+        const filtered = pokemonDatabase.filter(p => p.name.includes(input) || p.toHira.includes(input));
+
+        filtered.forEach((p, index) => {
+            const btn = document.createElement('button');
+            btn.className = 'pokemon-btn';
+            btn.textContent = p.name;
+            btn.onclick = () => selectPokemon(p, btn);
+            resultsDiv.appendChild(btn);
+            if (index === 0) selectPokemon(p, btn);
+        });
+
+        if (filtered.length === 0) {
+            resultsDiv.innerHTML = '<div style="color:#aaa; padding: 10px;">見つかりませんでした</div>';
+            resultSection.style.display = 'none';
+        }
+    }
+
+    function selectPokemon(pokemon, element) {
+        document.querySelectorAll('.pokemon-btn').forEach(b => b.classList.remove('active'));
+        if (element) element.classList.add('active');
+        const resultSection = document.getElementById('result-section');
+        resultSection.style.display = 'block';
+
+        const typeStrings = pokemon.types.map(t => `<span class="badge ${t}">${typeLabels[t]}</span>`).join(' ');
+        document.getElementById('target-info').innerHTML = `${pokemon.name} (${typeStrings})`;
+
+        const t1 = pokemon.types[0]; const t2 = pokemon.types[1] || 'none';
+        const res4 = document.getElementById('res-4'); const res2 = document.getElementById('res-2');
+        const resHalf = document.getElementById('res-half'); const res0 = document.getElementById('res-0');
+        res4.innerHTML = ''; res2.innerHTML = ''; resHalf.innerHTML = ''; res0.innerHTML = '';
+
+        for (let attacker in chart) {
+            let rate1 = chart[attacker][t1] !== undefined ? chart[attacker][t1] : 1;
+            let rate2 = t2 !== 'none' && chart[attacker][t2] !== undefined ? chart[attacker][t2] : 1;
+            let totalRate = rate1 * rate2;
+            let badgeHtml = `<span class="badge ${attacker}">${typeLabels[attacker]}</span>`;
+
+            if (totalRate === 4) res4.innerHTML += badgeHtml;
+            else if (totalRate === 2) res2.innerHTML += badgeHtml;
+            else if (totalRate === 0.5 || totalRate === 0.25) {
+                resHalf.innerHTML += `<span class="badge ${attacker}">${typeLabels[attacker]}${totalRate === 0.25 ? ' (0.25倍)' : ''}</span>`;
+            }
+            else if (totalRate === 0) res0.innerHTML += badgeHtml;
+        }
+
+        if (!res4.innerHTML) res4.innerHTML = 'なし'; if (!res2.innerHTML) res2.innerHTML = 'なし';
+        if (!resHalf.innerHTML) resHalf.innerHTML = 'なし'; if (!res0.innerHTML) res0.innerHTML = 'なし';
+    }
+
+    loadAllPokemon();
+</script>
+</body>
+</html>
